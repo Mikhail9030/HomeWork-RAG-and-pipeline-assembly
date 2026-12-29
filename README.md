@@ -5,28 +5,35 @@
 ## Структура проекта
 
 ```text
-rag_pipeline_project/
+ДЗ Сборка RAG Пайплайна/
+├── .venv/                           # Виртуальное окружение Python (локально, в .gitignore)
+├── chroma_db/                       # Локальный индекс ChromaDB (создаётся при запуске, в .gitignore)
 ├── data/
 │   ├── 01_delivery_rules.md         # Правила доставки (delivery, v2026-06)
 │   ├── 02_returns_and_warranty.md   # Возврат и гарантия (returns_warranty, v2026-05)
 │   ├── 03_loyalty_program.md        # Программа лояльности ТехноБонус (loyalty, v2026-07)
 │   └── 04_faq_and_support.md        # FAQ и правила поддержки (faq, v2026-08)
+├── .env                             # Локальные ключи API (создаётся из .env.example, в .gitignore)
+├── .env.example                     # Пример переменных окружения (без секретов)
+├── .gitignore                       # Исключает .env, .venv/, venv/, chroma_db/, .idea/, __pycache__/ и др.
 ├── config.py                        # Параметры пайплайна и чтение .env
-├── rag_pipeline.py                  # Загрузка, чанкинг, E5-эмбеддинги, ChromaDB, retrieval, context builder, LLM
 ├── evaluate.py                      # Прогон 5 тестовых вопросов и сохранение evaluation_results.md
+├── evaluation_results.md            # Результаты прогона на 5 вопросах, оценки и вывод
 ├── main.py                          # Интерактивный CLI (и одиночные запросы)
-├── test_questions.json              # Набор из 5 тестовых вопросов
+├── rag_pipeline.py                  # Загрузка, чанкинг, E5-эмбеддинги, ChromaDB, retrieval, context builder, LLM
+├── README.md                        # Описание проекта и инструкция по запуску
 ├── report_template.md               # Каркас итогового отчёта для сдачи
 ├── requirements.txt                 # Зависимости Python
-├── .env.example                     # Пример переменных окружения (без секретов)
-└── .gitignore                       # Исключает .env и локальный индекс chroma_db/
+└── test_questions.json              # Набор из 5 тестовых вопросов
 ```
+
+> В Git-репозиторий не входят `.env`, `.venv/`, `chroma_db/` и служебная папка PyCharm `.idea/` — они исключены в `.gitignore` (папки `.venv/`, `chroma_db/` и файл `.env` создаются локально при установке и запуске).
 
 ## Зафиксированные параметры пайплайна
 
 | Параметр | Значение |
 | --- | --- |
-| Python | 3.10+ |
+| Python | 3.10+ (локальный запуск проверен на 3.14) |
 | Количество документов | 4 (`.md` с YAML-подобными метаданными) |
 | Способ чанкинга | По разделам Markdown (`##`) + скользящее окно с overlap по границам предложений/слов |
 | `chunk_size` | `500` символов (включая заголовок раздела) |
@@ -36,8 +43,9 @@ rag_pipeline_project/
 | Vector store | `ChromaDB` (`PersistentClient`, метрика `cosine` / `hnsw:space: cosine`) |
 | `top_k` по умолчанию | `3` (передаётся параметром в `retrieve()` и флагом `--top-k`) |
 | Поддержка фильтрации | Да, параметр `where` в `retrieve()` (по `document_name`, `category`, `version`, `section`) |
-| LLM | Любой OpenAI-совместимый API (`gpt-4o-mini`, локальный Ollama `qwen2.5:7b` / `llama3.1:8b` и др.) |
+| LLM (использована в прогоне) | `openai/gpt-oss-20b` через OpenAI-совместимый Groq API (`https://api.groq.com/openai/v1`); также поддерживаются OpenAI (`gpt-4o-mini`), Ollama (`qwen2.5:3b` / `qwen2.5:7b`) и др. |
 | `temperature` | `0.0` (минимизация галлюцинаций) |
+| `max_tokens` | `1500` (для Groq API; по умолчанию в `config.py` — `500`) |
 
 ## Быстрый старт
 
@@ -65,22 +73,33 @@ cp .env.example .env
 
 Выберите один из вариантов подключения LLM в `.env`:
 
-- **Вариант A — OpenAI API:**
+- **Вариант A — Groq API (использован в итоговом прогоне):**
+  ```env
+  OPENAI_API_KEY=gsk_your_api_key_here
+  OPENAI_BASE_URL=[https://api.groq.com/openai/v1](https://api.groq.com/openai/v1)
+  LLM_MODEL=openai/gpt-oss-20b
+  LLM_MAX_TOKENS=1500
+  ```
+  *(Если правите существующий `.env`, убедитесь, что строка `LLM_MAX_TOKENS` не дублируется ниже со значением `500`.)*
+
+- **Вариант B — OpenAI API:**
   ```env
   OPENAI_API_KEY=sk-...
   LLM_MODEL=gpt-4o-mini
   ```
-- **Вариант B — Локальный Ollama (бесплатно, без внешнего API-ключа):**
-  1. Установите [Ollama](https://ollama.com) и скачайте модель: `ollama pull qwen2.5:7b`
+
+- **Вариант C — Локальный Ollama (бесплатно, без внешнего API-ключа):**
+  1. Установите [Ollama](https://ollama.com) и скачайте модель: `ollama pull qwen2.5:3b` (или `qwen2.5:7b` при большем объёме VRAM).
   2. В `.env` задайте:
      ```env
      OPENAI_API_KEY=ollama
      OPENAI_BASE_URL=http://localhost:11434/v1
-     LLM_MODEL=qwen2.5:7b
+     LLM_MODEL=qwen2.5:3b
      ```
-- **Вариант C — Проверка retrieval без LLM-ключа:** просто добавьте флаг `--retrieval-only` (ниже).
 
-> **Важно:** при первом запуске `sentence-transformers` скачает модель `intfloat/multilingual-e5-small` (~470 МБ) в локальный кеш Hugging Face. Никогда не добавляйте файл `.env` и реальные ключи в репозиторий или архив!
+- **Вариант D — Проверка retrieval без LLM-ключа:** просто добавьте флаг `--retrieval-only` (см. ниже).
+
+> **Важно:** при первом запуске `sentence-transformers` скачает модель `intfloat/multilingual-e5-small` (~471 МБ) в локальный кеш Hugging Face. Никогда не добавляйте файл `.env` и реальные ключи в репозиторий или архив!
 
 ### 3. Запуск прогона на 5 тестовых вопросах
 
@@ -117,13 +136,13 @@ python main.py -q "В какие часы работает горячая лин
 
 ## Где смотреть результаты после запуска
 
-После запуска `python evaluate.py` в корне проекта появится файл **`evaluation_results.md`** со всеми 5 вопросами, найденными `top_k` чанками (ID, метаданные, текст, `similarity`), ответами LLM и полями для выставления оценки (`корректно` / `частично корректно` / `некорректно`) и комментария.
+После запуска `python evaluate.py` в корне проекта создаётся/обновляется файл **`evaluation_results.md`** со всеми 5 вопросами, найденными `top_k` чанками (ID, метаданные, текст, `similarity`), ответами LLM и полями для выставления оценки (`корректно` / `частично корректно` / `некорректно`) и комментария.
 
 ## Чек-лист перед сдачей задания
 
-- [ ] Код RAG-пайплайна приложен (`rag_pipeline.py`, `config.py`, `evaluate.py`, `main.py`).
-- [ ] База знаний из 4 документов с metadata находится в `data/`.
-- [ ] Запущен `python evaluate.py` с реальной LLM (OpenAI / Ollama / аналог) и проверен `evaluation_results.md`.
-- [ ] Для каждого из 5 вопросов заполнены поля «Оценка» и «Комментарий», а также раздел «Краткий вывод».
-- [ ] В архив / репозиторий **не попали** `.env`, API-ключи, токены и папка `chroma_db/`.
-- [ ] В проекте присутствует `.env.example` и этот `README.md`.
+- [x] Код RAG-пайплайна приложен (`rag_pipeline.py`, `config.py`, `evaluate.py`, `main.py`).
+- [x] База знаний из 4 документов с metadata находится в `data/`.
+- [x] Запущен `python evaluate.py` с реальной LLM (`openai/gpt-oss-20b` через Groq API) и сформирован `evaluation_results.md`.
+- [ ] Для каждого из 5 вопросов в `evaluation_results.md` заполнены поля «Оценка» и «Комментарий», а также раздел «Краткий вывод».
+- [ ] Перед коммитом проверено через `git status`, что в репозиторий не попали `.env`, API-ключи, токены, `.venv/`, `chroma_db/` и `.idea/`.
+- [x] В проекте присутствует `.env.example` и этот `README.md`.
